@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RoadAlert – Live (Firebase)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#16191d;--muted:#5d6670;--line:#e1e4e8;--red:#d92d20;--green:#12805c;--blue:#1f5fd1;--amber:#b54708}
+@media (prefers-color-scheme:dark){:root{--bg:#101316;--card:#1a1e23;--text:#eef0f2;--muted:#9aa4ae;--line:#2b3138;--red:#f04438;--green:#32d583;--blue:#6ea0ff;--amber:#fdb022}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:560px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:4px 0 2px}.sub{color:var(--muted);margin:0 0 10px;font-size:14px}
+.mode{font-size:13px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);margin-bottom:12px;background:var(--card)}
+.tabs{display:flex;gap:4px;margin-bottom:14px}
+.tabs button{flex:1;padding:9px 2px;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;font-size:13px;cursor:pointer}
+.tabs button.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.muted{color:var(--muted);font-size:14px}
+.btn{width:100%;padding:12px;border:0;border-radius:12px;font-size:16px;font-weight:600;cursor:pointer;margin-top:8px;color:#fff;background:var(--blue)}
+.btn.red{background:var(--red)}.btn.green{background:var(--green);color:#fff}.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+.two{display:flex;gap:8px}.two .btn{flex:1}
+video,.snap{width:100%;border-radius:10px;background:#000;display:block;max-height:240px;object-fit:contain}
+input[type=text]{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:15px;margin-top:4px}
+input[type=range]{width:100%}
+.bar{height:10px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;width:0;background:var(--green)}
+.tag{font-size:12px;font-weight:700;padding:3px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
+.c-red{color:var(--red)}.c-amb{color:var(--amber)}.c-grn{color:var(--green)}.c-mut{color:var(--muted)}
+.empty{text-align:center;color:var(--muted);padding:24px 0}
+#toast{display:none;position:fixed;left:16px;right:16px;bottom:16px;background:var(--text);color:var(--bg);padding:12px 14px;border-radius:12px;z-index:30;text-align:center}
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <h1>🚑 RoadAlert Live</h1>
+  <p class="sub">Camera detects, control room confirms, ambulance accepts, hospital prepares. Works across different phones.</p>
+  <div class="mode" id="mode"></div>
+  <div class="tabs">
+    <button id="t1" class="on" onclick="tab(1)">Camera</button>
+    <button id="t2" onclick="tab(2)">Control <span id="b2"></span></button>
+    <button id="t3" onclick="tab(3)">Driver <span id="b3"></span></button>
+    <button id="t4" onclick="tab(4)">Hospital</button>
+  </div>
+
+  <section id="s1">
+    <div class="card">
+      <video id="vid" playsinline muted controls></video>
+      <canvas id="cv" width="64" height="48" style="display:none"></canvas>
+      <div class="two">
+        <button class="btn" onclick="useCam()">Use camera</button>
+        <button class="btn ghost" onclick="$('file').click()">Upload video</button>
+      </div>
+      <input type="file" id="file" accept="video/*" style="display:none" onchange="useFile(this)">
+    </div>
+    <div class="card">
+      <div class="row"><b id="state">Camera not started</b><span class="muted" id="sc">0%</span></div>
+      <div class="bar"><i id="barfill"></i></div>
+      <label class="muted" style="display:block;margin-top:10px">Camera ID and road location</label>
+      <input type="text" id="where" value="Camera 03, NH-544, Km 12, Coimbatore">
+      <label class="muted" style="display:block;margin-top:10px">Sensitivity</label>
+      <input type="range" id="sens" min="10" max="60" value="30">
+      <button class="btn ghost" onclick="fire('Simulated detection (demo)')">Simulate accident detection</button>
+    </div>
+    <p class="muted">Demo detection = sudden jump in movement. Replace it with a YOLO model for real use.</p>
+  </section>
+
+  <section id="s2" style="display:none"><div id="l2"></div>
+    <button class="btn ghost" onclick="clearAll()">Clear all alerts</button></section>
+
+  <section id="s3" style="display:none">
+    <div class="card"><label class="muted">Your ambulance ID</label>
+      <input type="text" id="amb" value="Ambulance 108-07" oninput="render()">
+      <button class="btn ghost" onclick="enableAlerts()">Enable alert sound and notifications</button></div>
+    <div id="l3"></div>
+  </section>
+
+  <section id="s4" style="display:none">
+    <div class="card"><label class="muted">Hospital name</label>
+      <input type="text" id="hosp" value="City Trauma Hospital"></div>
+    <div id="l4"></div>
+  </section>
+</div>
+<div id="toast"></div>
+
+<script>
+/* Firebase config for the road-alert-7e45e project (Realtime Database). */
+var firebaseConfig = {
+  databaseURL: "https://road-alert-7e45e-default-rtdb.firebaseio.com",
+  projectId: "road-alert-7e45e"
+};
+
+var alerts=[],running=false,prev=null,avg=0.02,last=0,armedC=false,db=null,seen={},firstLoad=true,actx=null;
+var LIVE=false;
+try{ if(firebaseConfig.databaseURL.indexOf("YOUR_PROJECT")<0 && window.firebase){ firebase.initializeApp(firebaseConfig); db=firebase.database(); LIVE=true; } }catch(e){ console.error(e); }
+$=function(i){return document.getElementById(i)};
+$('mode').textContent=LIVE?'🟢 Live mode: alerts sync across all phones':'🟡 Demo mode: add your Firebase config to sync across phones';
+
+/* ---------- data layer (the only part that talks to Firebase) ---------- */
+function startSync(){
+  if(LIVE){
+    db.ref('alerts').on('value',function(s){
+      var v=s.val()||{};alerts=Object.keys(v).map(function(k){return v[k]}).sort(function(a,b){return b.id-a.id});
+      newAlertCheck();render();
+    },function(){toast('Database error. Check your Firebase rules.')});
+  }else{
+    var ld=function(){try{alerts=JSON.parse(localStorage.getItem('ra_fb_demo')||'[]')||[]}catch(e){alerts=[]}newAlertCheck();render()};
+    window.addEventListener('storage',ld);ld();
+  }
+}
+function put(a){ if(LIVE){db.ref('alerts/'+a.id).set(a)}else{alerts.unshift(a);try{localStorage.setItem('ra_fb_demo',JSON.stringify(alerts))}catch(e){}render()} }
+function upd(id,f){ if(LIVE){db.ref('alerts/'+id).update(f)}else{alerts.forEach(function(a){if(a.id===id)for(var k in f)a[k]=f[k]});try{localStorage.setItem('ra_fb_demo',JSON.stringify(alerts))}catch(e){}render()} }
+function wipe(){ if(LIVE){db.ref('alerts').remove()}else{alerts=[];try{localStorage.setItem('ra_fb_demo','[]')}catch(e){}render()} }
+/* first driver to press Accept wins (safe even if two drivers tap together) */
+function accept(id){
+  var me=$('amb').value;
+  if(LIVE){
+    db.ref('alerts/'+id).transaction(function(a){ if(a&&a.status==='Confirmed'){a.status='Accepted';a.amb=me;return a} return; },
+      function(err,ok){ toast(ok?'Case accepted':'Already taken by another ambulance') });
+  }else{ var a=alerts.filter(function(x){return x.id===id})[0]; if(a&&a.status==='Confirmed')upd(id,{status:'Accepted',amb:me}); else toast('Already taken') }
+}
+
+/* ---------- alert sound + notification for new confirmed cases ---------- */
+function enableAlerts(){
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
+  try{if('Notification' in window)Notification.requestPermission()}catch(e){}
+  toast('Alerts enabled on this device');beep();
+}
+function beep(){
+  try{if(!actx)return;var o=actx.createOscillator(),g=actx.createGain();o.connect(g);g.connect(actx.destination);o.frequency.value=880;g.gain.value=0.3;o.start();setTimeout(function(){o.stop()},700)}catch(e){}
+  try{if(navigator.vibrate)navigator.vibrate([300,150,300])}catch(e){}
+}
+function newAlertCheck(){
+  alerts.forEach(function(a){
+    if(a.status==='Confirmed'&&!seen[a.id]){
+      seen[a.id]=1;
+      if(!firstLoad){beep();try{if('Notification' in window&&Notification.permission==='granted')new Notification('Accident alert',{body:a.where})}catch(e){}}
+    }
+  });
+  firstLoad=false;
+}
+
+/* ---------- helpers ---------- */
+function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function toast(t){var d=$('toast');d.textContent=t;d.style.display='block';clearTimeout(d._t);d._t=setTimeout(function(){d.style.display='none'},3000)}
+function tab(n){for(var i=1;i<=4;i++){$('s'+i).style.display=i==n?'':'none';$('t'+i).className=i==n?'on':''}render()}
+function setSt(id,st,extra){var f={status:st};if(extra)for(var k in extra)f[k]=extra[k];upd(id,f)}
+
+/* ---------- camera detection ---------- */
+function useCam(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('Camera not available. Upload a video.');return}
+  navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}).then(function(st){var v=$('vid');v.srcObject=st;v.play();start()}).catch(function(){toast('Camera blocked. Allow permission or upload a video.')});
+}
+function useFile(inp){var f=inp.files&&inp.files[0];if(!f)return;var v=$('vid');v.srcObject=null;v.src=URL.createObjectURL(f);v.loop=true;v.play().then(start).catch(function(){toast('Press play to begin')});v.onplay=start}
+function start(){if(running)return;running=true;prev=null;$('state').textContent='Watching the road...';
+  var v=$('vid'),c=$('cv'),x=c.getContext('2d');
+  setInterval(function(){
+    if(v.paused||v.ended||!v.videoWidth)return;
+    x.drawImage(v,0,0,64,48);var d=x.getImageData(0,0,64,48).data,g=new Uint8Array(3072);
+    for(var i=0;i<3072;i++)g[i]=(d[i*4]+d[i*4+1]+d[i*4+2])/3;
+    if(prev){var n=0;for(var j=0;j<3072;j++)if(Math.abs(g[j]-prev[j])>25)n++;
+      var sc=n/3072;$('barfill').style.width=Math.min(100,sc*200)+'%';$('sc').textContent=Math.round(sc*100)+'% movement';
+      if(sc>$('sens').value/100&&sc>avg*3&&Date.now()-last>15000)fire('Sudden movement spike detected in video');else avg=avg*0.9+sc*0.1}
+    prev=g},200)}
+function snapshot(){try{var v=$('vid');if(!v.videoWidth)return null;var c=document.createElement('canvas');c.width=240;c.height=Math.round(240*v.videoHeight/v.videoWidth);c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c.toDataURL('image/jpeg',0.6)}catch(e){return null}}
+function fire(why){last=Date.now();
+  put({id:Date.now(),time:new Date().toLocaleString(),where:$('where').value||'Unknown',source:why,img:snapshot()||'',status:'New',amb:'',bed:false,hospital:''});
+  toast('Alert sent to control room')}
+
+/* ---------- screens ---------- */
+function head(a,cls){return '<div class="row"><b>Possible accident</b><span class="tag '+cls+'">'+esc(a.status)+'</span></div><p class="muted" style="margin:6px 0">'+esc(a.where)+'<br>'+esc(a.time)+'</p>'+(a.img?'<img class="snap" src="'+a.img+'" alt="Camera snapshot">':'')}
+function render(){
+  var n2=alerts.filter(function(a){return a.status==='New'}).length,n3=alerts.filter(function(a){return a.status==='Confirmed'}).length;
+  $('b2').textContent=n2?'('+n2+')':'';$('b3').textContent=n3?'('+n3+')':'';
+  var h,me=$('amb').value;
+
+  h='';alerts.forEach(function(a){var c=a.status==='New'?'c-red':a.status==='False alarm'?'c-mut':'c-amb';
+    h+='<div class="card">'+head(a,c);
+    if(a.status==='New')h+='<div class="two"><button class="btn red" onclick="setSt('+a.id+',\'Confirmed\')">Confirm, alert ambulances</button><button class="btn ghost" onclick="setSt('+a.id+',\'False alarm\')">False alarm</button></div>';
+    if(a.amb)h+='<p class="muted" style="margin:6px 0 0">Ambulance: '+esc(a.amb)+'</p>';
+    h+='</div>'});
+  $('l2').innerHTML=h||'<div class="empty">No alerts yet.</div>';
+
+  h='';alerts.forEach(function(a){
+    if(a.status==='Confirmed'){h+='<div class="card">'+head(a,'c-red')+'<button class="btn red" onclick="accept('+a.id+')">Accept this case</button></div>'}
+    else if(a.amb===me&&a.status!=='False alarm'){
+      var nx={'Accepted':'On the way','On the way':'At scene','At scene':'Picked up'}[a.status];
+      h+='<div class="card">'+head(a,'c-grn')+(nx?'<button class="btn green" onclick="setSt('+a.id+',\''+nx+'\')">Mark: '+nx+'</button>':'<p class="muted">Case complete. Patient on the way to hospital.</p>')+'</div>'}});
+  $('l3').innerHTML=h||'<div class="empty">No cases for you right now.</div>';
+
+  h='';alerts.forEach(function(a){
+    if(a.amb&&a.status!=='Confirmed'&&a.status!=='False alarm'){
+      h+='<div class="card">'+head(a,'c-grn')+'<p style="margin:6px 0 0"><b>'+esc(a.amb)+'</b> is coming. Status: '+esc(a.status)+'</p>'
+      +(a.bed?'<span class="tag c-grn" style="display:inline-block;margin-top:8px">Bed ready'+(a.hospital?' at '+esc(a.hospital):'')+'</span>':'<button class="btn green" onclick="setSt('+a.id+',\''+esc(a.status)+'\',{bed:true,hospital:$(\'hosp\').value})">Mark bed ready</button>')+'</div>'}});
+  $('l4').innerHTML=h||'<div class="empty">No incoming patients.</div>';
+}
+function clearAll(){if(!armedC){armedC=true;toast('Tap again to delete all alerts');setTimeout(function(){armedC=false},3000);return}armedC=false;wipe()}
+
+startSync();
+</script>
+</body>
+</html>
