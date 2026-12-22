@@ -255,3 +255,28 @@ function render(){
   var h,me=$('amb').value;
 
   h='';alerts.forEach(function(a){var c=a.status==='New'?'c-red':a.status==='False alarm'?'c-mut':'c-amb';
+    h+='<div class="card">'+head(a,c);
+    if(a.status==='New')h+='<div class="two"><button class="btn red" onclick="setSt('+a.id+',\'Confirmed\')">Confirm, alert ambulances</button><button class="btn ghost" onclick="setSt('+a.id+',\'False alarm\')">False alarm</button></div>';
+    if(a.amb)h+='<p class="muted" style="margin:6px 0 0">Ambulance: '+esc(a.amb)+'</p>';
+    h+='</div>'});
+  $('l2').innerHTML=h||'<div class="empty">No alerts yet.</div>';
+
+  h='';alerts.forEach(function(a){
+    if(a.status==='Confirmed'){h+='<div class="card">'+head(a,'c-red')+'<button class="btn red" onclick="accept('+a.id+')">Accept this case</button></div>'}
+    else if(a.amb===me&&a.status!=='False alarm'){
+      var nx={'Accepted':'On the way','On the way':'At scene','At scene':'Picked up'}[a.status];
+      h+='<div class="card">'+head(a,'c-grn')+(nx?'<button class="btn green" onclick="setSt('+a.id+',\''+nx+'\')">Mark: '+nx+'</button>':'<p class="muted">Case complete. Patient on the way to hospital.</p>')+'</div>'}});
+  $('l3').innerHTML=h||'<div class="empty">No cases for you right now.</div>';
+
+  h='';alerts.forEach(function(a){
+    if(a.amb&&a.status!=='Confirmed'&&a.status!=='False alarm'){
+      h+='<div class="card">'+head(a,'c-grn')+'<p style="margin:6px 0 0"><b>'+esc(a.amb)+'</b> is coming. Status: '+esc(a.status)+'</p>'
+      +(a.bed?'<span class="tag c-grn" style="display:inline-block;margin-top:8px">Bed ready'+(a.hospital?' at '+esc(a.hospital):'')+'</span>':'<button class="btn green" onclick="setSt('+a.id+',\''+esc(a.status)+'\',{bed:true,hospital:$(\'hosp\').value})">Mark bed ready</button>')+'</div>'}});
+  $('l4').innerHTML=h||'<div class="empty">No incoming patients.</div>';
+}
+function clearAll(){if(!armedC){armedC=true;toast('Tap again to delete all alerts');setTimeout(function(){armedC=false},3000);return}armedC=false;wipe()}
+
+startSync();
+</script>
+</body>
+</html>
