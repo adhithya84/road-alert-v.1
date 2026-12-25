@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>RoadAlert – Live AI</title>
+<title>RoadAlert – Live AI Map</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--text:#16191d;--muted:#5d6670;--line:#e1e4e8;--red:#d92d20;--green:#12805c;--blue:#1f5fd1;--amber:#b54708}
 @media (prefers-color-scheme:dark){:root{--bg:#101316;--card:#1a1e23;--text:#eef0f2;--muted:#9aa4ae;--line:#2b3138;--red:#f04438;--green:#32d583;--blue:#6ea0ff;--amber:#fdb022}}
@@ -18,126 +19,290 @@ h1{font-size:22px;margin:4px 0 2px}.sub{color:var(--muted);margin:0 0 10px;font-
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .muted{color:var(--muted);font-size:14px}
-.btn{width:100%;padding:12px;border:0;border-radius:12px;font-size:16px;font-weight:600;cursor:pointer;margin-top:8px;color:#fff;background:var(--blue)}
+.addr{margin:6px 0;padding:8px 10px;border-radius:10px;background:var(--bg);border:1px solid var(--line);font-size:15px}
+.btn{display:block;width:100%;padding:12px;border:0;border-radius:12px;font-size:16px;font-weight:600;cursor:pointer;margin-top:8px;color:#fff;background:var(--blue);text-align:center;text-decoration:none}
 .btn.red{background:var(--red)}.btn.green{background:var(--green);color:#fff}.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
 .two{display:flex;gap:8px}.two .btn{flex:1}
 .vwrap{position:relative;background:#000;border-radius:10px;overflow:hidden}
 .vwrap video{width:100%;display:block}
 .vwrap canvas{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
 .snap{width:100%;border-radius:10px;background:#000;display:block;max-height:240px;object-fit:contain}
-input[type=text]{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:15px;margin-top:4px}
+img[data-iid]:not([src]){display:none}
+.map{height:270px;border-radius:12px;border:1px solid var(--line);margin-bottom:12px}
+input[type=text],input[type=email],input[type=password],select{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:15px;margin-top:4px}
+input[readonly]{opacity:.7}
 input[type=range]{width:100%}
 .tag{font-size:12px;font-weight:700;padding:3px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
 .c-red{color:var(--red)}.c-amb{color:var(--amber)}.c-grn{color:var(--green)}.c-mut{color:var(--muted)}
 .empty{text-align:center;color:var(--muted);padding:24px 0}
-#toast{display:none;position:fixed;left:16px;right:16px;bottom:16px;background:var(--text);color:var(--bg);padding:12px 14px;border-radius:12px;z-index:30;text-align:center}
+#toast{display:none;position:fixed;left:16px;right:16px;bottom:16px;background:var(--text);color:var(--bg);padding:12px 14px;border-radius:12px;z-index:2000;text-align:center}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3"></script>
 </head>
 <body>
 <div class="wrap">
-  <h1>🚑 RoadAlert Live AI</h1>
-  <p class="sub">AI camera detects, control room confirms, ambulance accepts, hospital prepares.</p>
-  <div class="mode" id="mode"></div>
-  <div class="tabs">
-    <button id="t1" class="on" onclick="tab(1)">Camera</button>
-    <button id="t2" onclick="tab(2)">Control <span id="b2"></span></button>
-    <button id="t3" onclick="tab(3)">Driver <span id="b3"></span></button>
-    <button id="t4" onclick="tab(4)">Hospital</button>
+  <h1>🚑 RoadAlert</h1>
+  <p class="sub">AI detects the accident, control and driver get the address, hospital gets the case after pickup.</p>
+
+  <div id="auth" class="card" style="display:none">
+    <b id="atitle">Login</b>
+    <label class="muted" style="display:block;margin-top:10px">Email</label>
+    <input type="email" id="em" autocomplete="email">
+    <label class="muted" style="display:block;margin-top:10px">Password (6+ characters)</label>
+    <input type="password" id="pw" autocomplete="current-password">
+    <div id="signup" style="display:none">
+      <label class="muted" style="display:block;margin-top:10px">I am a</label>
+      <select id="role"><option value="driver">Ambulance driver</option><option value="hospital">Hospital staff</option></select>
+      <label class="muted" style="display:block;margin-top:10px">Ambulance ID or hospital name</label>
+      <input type="text" id="nm" placeholder="e.g. Ambulance 108-07 or City Trauma Hospital">
+    </div>
+    <button class="btn" id="gobtn" onclick="go()">Login</button>
+    <button class="btn ghost" id="swbtn" onclick="toggleSign()">Create a new account</button>
+    <p class="muted" id="amsg" style="margin:8px 0 0"></p>
   </div>
 
-  <section id="s1">
-    <div class="card">
-      <div class="vwrap"><video id="vid" playsinline muted controls></video><canvas id="ov"></canvas></div>
-      <div class="two">
-        <button class="btn" onclick="useCam()">Use camera</button>
-        <button class="btn ghost" onclick="$('file').click()">Upload video</button>
+  <div id="app" style="display:none">
+    <div class="mode row"><span id="who"></span><button id="logout" class="tag c-mut" style="background:none;cursor:pointer" onclick="auth.signOut()">Logout</button></div>
+    <div class="tabs">
+      <button id="t1" class="on" onclick="tab(1)">Camera</button>
+      <button id="t2" onclick="tab(2)">Control <span id="b2"></span></button>
+      <button id="t3" onclick="tab(3)">Driver <span id="b3"></span></button>
+      <button id="t4" onclick="tab(4)">Hospital <span id="b4"></span></button>
+    </div>
+
+    <section id="s1">
+      <div class="card">
+        <div class="vwrap"><video id="vid" playsinline muted controls></video><canvas id="ov"></canvas></div>
+        <div class="two">
+          <button class="btn" onclick="useCam()">Use camera</button>
+          <button class="btn ghost" onclick="$('file').click()">Upload video</button>
+        </div>
+        <input type="file" id="file" accept="video/*" style="display:none" onchange="useFile(this)">
       </div>
-      <input type="file" id="file" accept="video/*" style="display:none" onchange="useFile(this)">
-    </div>
-    <div class="card">
-      <div class="row"><b id="state">AI camera not started</b><span class="muted" id="sc">0 vehicles</span></div>
-      <label class="muted" style="display:block;margin-top:10px">Camera ID and road location</label>
-      <input type="text" id="where" value="Camera 03, NH-544, Km 12, Coimbatore">
-      <label class="muted" style="display:block;margin-top:10px">Alert if a vehicle stays stopped for <b id="secs">8</b> seconds</label>
-      <input type="range" id="sens" min="4" max="20" value="8" oninput="$('secs').textContent=this.value">
-      <button class="btn ghost" onclick="fire('Simulated detection (demo)')">Simulate accident detection</button>
-    </div>
-    <p class="muted">AI model: COCO-SSD finds vehicles and people. Accident rules: collision, sudden stop, person lying on road. Works best with a fixed camera like a CCTV or traffic-signal camera.</p>
-  </section>
+      <div class="card">
+        <div class="row"><b id="state">AI camera not started</b><span class="muted" id="sc">0 vehicles</span></div>
+        <label class="muted" style="display:block;margin-top:10px">Camera ID and road name</label>
+        <input type="text" id="where" value="Camera 03, NH-544, Km 12">
+        <label class="muted" style="display:block;margin-top:10px">Camera GPS (latitude, longitude)</label>
+        <input type="text" id="gps" value="11.0168, 76.9558">
+        <button class="btn ghost" onclick="useMyGps()">Use my current GPS as camera location</button>
+        <label class="muted" style="display:block;margin-top:10px">Address sent with the alert (filled automatically, you can edit it)</label>
+        <input type="text" id="addr" placeholder="Tap the button below or leave empty to fill on alert">
+        <button class="btn ghost" onclick="lookupAddr()">Find address from GPS</button>
+        <label class="muted" style="display:block;margin-top:10px">Alert if a vehicle stays stopped for <b id="secs">8</b> seconds</label>
+        <input type="range" id="sens" min="4" max="20" value="8" oninput="$('secs').textContent=this.value">
+        <button class="btn ghost" onclick="fire('Simulated detection (demo)',true)">Simulate accident detection</button>
+      </div>
+      <p class="muted">AI finds vehicles and people. Rules: collision, sudden stop, person lying on road. Faces and number-plate areas are pixelated in snapshots. Works best with a fixed camera.</p>
+    </section>
 
-  <section id="s2" style="display:none"><div id="l2"></div>
-    <button class="btn ghost" onclick="clearAll()">Clear all alerts</button></section>
+    <section id="s2" style="display:none">
+      <div class="card" id="hmgr" style="display:none"><b>Hospitals list</b>
+        <p class="muted" id="hlist" style="margin:6px 0 0"></p>
+        <input type="text" id="newh" placeholder="Exact hospital name (same as the hospital account name)">
+        <button class="btn ghost" onclick="addHospital()">Add hospital</button></div>
+      <div id="map2" class="map"></div>
+      <div id="l2"></div>
+      <button class="btn ghost" onclick="clearAll()">Clear all alerts</button>
+    </section>
 
-  <section id="s3" style="display:none">
-    <div class="card"><label class="muted">Your ambulance ID</label>
-      <input type="text" id="amb" value="Ambulance 108-07" oninput="render()">
-      <button class="btn ghost" onclick="enableAlerts()">Enable alert sound and notifications</button></div>
-    <div id="l3"></div>
-  </section>
+    <section id="s3" style="display:none">
+      <div class="card"><label class="muted">Ambulance ID</label>
+        <input type="text" id="amb" value="Ambulance 108-07" oninput="render()">
+        <label class="muted" style="display:block;margin-top:10px">Destination hospital (used when you press Picked up)</label>
+        <select id="dest"></select>
+        <button class="btn ghost" onclick="enableAlerts()">Enable alarm, notifications and keep screen on</button>
+        <button class="btn ghost" onclick="shareLoc()">Use my location for the route</button></div>
+      <div id="map3" class="map"></div>
+      <div class="card" id="navcard" style="display:none"><p class="muted" id="dinfo" style="margin:0"></p>
+        <a class="btn green" id="nav" target="_blank" rel="noopener">Navigate in Google Maps</a></div>
+      <div id="l3"></div>
+    </section>
 
-  <section id="s4" style="display:none">
-    <div class="card"><label class="muted">Hospital name</label>
-      <input type="text" id="hosp" value="City Trauma Hospital"></div>
-    <div id="l4"></div>
-  </section>
+    <section id="s4" style="display:none">
+      <div class="card"><label class="muted">Hospital name</label>
+        <input type="text" id="hosp" value="City Trauma Hospital">
+        <button class="btn ghost" onclick="enableAlerts()">Enable alarm, notifications and keep screen on</button></div>
+      <div id="map4" class="map"></div>
+      <div id="l4"></div>
+    </section>
+  </div>
 </div>
 <div id="toast"></div>
 
 <script>
+/* Paste your apiKey and appId to turn ON login. Leave PASTE_ as it is for open demo mode. */
 var firebaseConfig = {
+  apiKey: "PASTE_API_KEY",
+  authDomain: "road-alert-7e45e.firebaseapp.com",
   databaseURL: "https://road-alert-7e45e-default-rtdb.firebaseio.com",
-  projectId: "road-alert-7e45e"
+  projectId: "road-alert-7e45e",
+  appId: "PASTE_APP_ID"
 };
 
-var alerts=[],running=false,last=0,armedC=false,db=null,seen={},firstLoad=true,actx=null;
-var LIVE=false;
-try{ if(window.firebase){ firebase.initializeApp(firebaseConfig); db=firebase.database(); LIVE=true; } }catch(e){ console.error(e); }
 $=function(i){return document.getElementById(i)};
-$('mode').textContent=LIVE?'🟢 Live mode: alerts sync across all phones':'🟡 Demo mode: not connected to the database';
+var ROLES={controller:[1,2,3,4],driver:[3],hospital:[4]};
+var ESC_MS=60000;
+var alerts=[],hospitals=[],running=false,last=0,armedC=false,seen={},firstLoad=true,actx=null,cur=1;
+var db=null,auth=null,user={},signing=false,isSignup=false,srvOff=0,cleaned=false,swReg=null,alarmOn=false,wakeLock=null,escSig='';
+var openMode=firebaseConfig.apiKey.indexOf('PASTE')===0;
+var myPos=null,watchId=null,maps={},rc={key:''},imgCache={},imgReq={};
+var lastPeople=[],lastVeh=[];
 
-/* ---------- data layer ---------- */
-function startSync(){
-  if(LIVE){
-    db.ref('alerts').on('value',function(s){
-      var v=s.val()||{};alerts=Object.keys(v).map(function(k){return v[k]}).sort(function(a,b){return b.id-a.id});
-      newAlertCheck();render();
-    },function(){toast('Database error. Check your Firebase rules.')});
-  }else{
-    var ld=function(){try{alerts=JSON.parse(localStorage.getItem('ra_ai_demo')||'[]')||[]}catch(e){alerts=[]}newAlertCheck();render()};
-    window.addEventListener('storage',ld);ld();
-  }
+try{
+  if(openMode){ firebase.initializeApp({databaseURL:firebaseConfig.databaseURL,projectId:firebaseConfig.projectId}); db=firebase.database(); }
+  else{ firebase.initializeApp(firebaseConfig); db=firebase.database(); auth=firebase.auth(); }
+}catch(e){ console.error(e); }
+try{ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').then(function(r){swReg=r}).catch(function(){}) }catch(e){}
+if(!db){ $('auth').style.display='';$('amsg').textContent='Firebase did not load. Check your internet and config.' }
+else if(openMode){ $('logout').style.display='none'; applyProfile({role:'controller',name:'Open demo mode'}) }
+else auth.onAuthStateChanged(function(u){ if(signing)return; if(!u){leave();return} enter(u) });
+
+/* ---------- login / sign up ---------- */
+function toggleSign(){
+  isSignup=!isSignup;
+  $('signup').style.display=isSignup?'':'none';
+  $('atitle').textContent=isSignup?'Create account':'Login';
+  $('gobtn').textContent=isSignup?'Create account':'Login';
+  $('swbtn').textContent=isSignup?'I already have an account':'Create a new account';
+  $('amsg').textContent='';
 }
-function saveLocal(){try{localStorage.setItem('ra_ai_demo',JSON.stringify(alerts))}catch(e){}}
-function put(a){ if(LIVE){db.ref('alerts/'+a.id).set(a)}else{alerts.unshift(a);saveLocal();render()} }
-function upd(id,f){ if(LIVE){db.ref('alerts/'+id).update(f)}else{alerts.forEach(function(a){if(a.id===id)for(var k in f)a[k]=f[k]});saveLocal();render()} }
-function wipe(){ if(LIVE){db.ref('alerts').remove()}else{alerts=[];saveLocal();render()} }
+function go(){
+  if(!auth)return;
+  var em=$('em').value.trim(),pw=$('pw').value;$('amsg').textContent='';
+  if(!em||pw.length<6){$('amsg').textContent='Enter email and a password of 6+ characters.';return}
+  if(!isSignup){auth.signInWithEmailAndPassword(em,pw).catch(function(e){$('amsg').textContent=e.message});return}
+  var nm=$('nm').value.trim(),role=$('role').value;
+  if(!nm){$('amsg').textContent='Enter your ambulance ID or hospital name.';return}
+  signing=true;
+  auth.createUserWithEmailAndPassword(em,pw).then(function(c){
+    return db.ref('users/'+c.user.uid).set({role:role,name:nm}).then(function(){signing=false;enter(c.user)});
+  }).catch(function(e){signing=false;$('amsg').textContent=e.message});
+}
+function enter(u){
+  db.ref('users/'+u.uid).once('value').then(function(s){
+    var p=s.val();
+    if(!p||!p.role){$('auth').style.display='';$('app').style.display='none';$('amsg').textContent='Your account has no role yet. Ask the admin.';return}
+    applyProfile(p,u);
+  }).catch(function(){$('amsg').textContent='Could not load your account. Check the database rules.'});
+}
+function applyProfile(p,u){
+  user={uid:u?u.uid:'open',role:p.role,name:p.name||(u&&u.email)||'User'};
+  $('auth').style.display='none';$('app').style.display='';
+  $('who').textContent=user.name+' ('+user.role+')';
+  var ok=ROLES[user.role]||[];
+  for(var i=1;i<=4;i++)$('t'+i).style.display=ok.indexOf(i)>=0?'':'none';
+  if(user.role==='driver'){$('amb').value=user.name;$('amb').readOnly=true}
+  if(user.role==='hospital'){$('hosp').value=user.name;$('hosp').readOnly=true}
+  if(user.role==='controller')$('hmgr').style.display='';
+  tab(ok[0]);startSync();
+}
+function leave(){
+  if(db){db.ref('alerts').off();db.ref('hospitals').off()}alerts=[];user={};firstLoad=true;seen={};cleaned=false;
+  $('app').style.display='none';$('auth').style.display='';$('pw').value='';
+}
+
+/* ---------- data ---------- */
+function nowS(){return Date.now()+srvOff}
+function startSync(){
+  db.ref('.info/serverTimeOffset').on('value',function(s){srvOff=s.val()||0});
+  db.ref('hospitals').on('value',function(s){
+    hospitals=[];s.forEach(function(c){var v=c.val();hospitals.push(typeof v==='string'?v:(v&&v.name)||'')});
+    hospitals=hospitals.filter(Boolean);fillHosp();
+  },function(){});
+  db.ref('alerts').on('value',function(s){
+    var v=s.val()||{};alerts=Object.keys(v).map(function(k){return v[k]}).sort(function(a,b){return(b.ts||b.id)-(a.ts||a.id)});
+    newAlertCheck();render();
+    if(!cleaned){cleaned=true;cleanup()}
+  },function(){toast('Database error. Check your Firebase rules.')});
+}
+function fillHosp(){
+  var list=hospitals.length?hospitals:['City Trauma Hospital'],sel=$('dest'),old=sel.value;
+  sel.innerHTML=list.map(function(h){return'<option>'+esc(h)+'</option>'}).join('');
+  if(list.indexOf(old)>=0)sel.value=old;
+  $('hlist').textContent=hospitals.length?hospitals.join(', '):'No hospitals added yet. Add at least one.';
+}
+function addHospital(){
+  var n=$('newh').value.trim();if(!n)return;
+  db.ref('hospitals').push(n).then(function(){$('newh').value='';toast('Hospital added')}).catch(function(){toast('Not allowed. Only the controller can add hospitals.')});
+}
+function put(a,img){
+  if(img)db.ref('images/'+a.id).set(img);
+  db.ref('alerts/'+a.id).set(a);
+}
+function upd(id,f){db.ref('alerts/'+id).update(f).catch(function(){toast('Not allowed for your role')})}
+function wipe(){db.ref('alerts').remove().catch(function(){toast('Only the controller can delete');});db.ref('images').remove().catch(function(){})}
+function cleanup(){
+  if(user.role!=='controller')return;
+  var now=nowS();
+  alerts.forEach(function(a){
+    var age=now-(a.ts||a.id),closed=a.status==='Reached hospital'||a.status==='False alarm';
+    if((closed&&age>86400000)||age>7*86400000){db.ref('alerts/'+a.id).remove();db.ref('images/'+a.id).remove()}
+  });
+}
+function isEsc(a){return a.status==='New'&&a.ts&&(nowS()-a.ts>ESC_MS)}
+function openForDriver(a){return a.status==='Confirmed'||isEsc(a)}
 function accept(id){
   var me=$('amb').value;
-  if(LIVE){
-    db.ref('alerts/'+id).transaction(function(a){ if(a&&a.status==='Confirmed'){a.status='Accepted';a.amb=me;return a} return; },
+  if(openMode){
+    db.ref('alerts/'+id).transaction(function(a){ if(a&&(a.status==='Confirmed'||isEsc(a))){a.status='Accepted';a.amb=me;return a} return; },
       function(err,ok){ toast(ok?'Case accepted':'Already taken by another ambulance') });
-  }else{ var a=alerts.filter(function(x){return x.id===id})[0]; if(a&&a.status==='Confirmed')upd(id,{status:'Accepted',amb:me}); else toast('Already taken') }
+  }else{
+    db.ref('alerts/'+id).update({status:'Accepted',amb:me}).then(function(){toast('Case accepted')}).catch(function(){toast('Already taken by another ambulance')});
+  }
 }
+function advance(id,nx){var f={};if(nx==='Picked up')f.dest=$('dest').value.trim();setSt(id,nx,f)}
 
-/* ---------- alert sound ---------- */
+/* ---------- alarm, notification, wake lock ---------- */
 function enableAlerts(){
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
   try{if('Notification' in window)Notification.requestPermission()}catch(e){}
-  toast('Alerts enabled on this device');beep();
+  try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(function(l){wakeLock=l}).catch(function(){})}catch(e){}
+  alarmOn=true;toast('Alarm on. Keep this page open.');beep();
 }
+document.addEventListener('visibilitychange',function(){
+  if(alarmOn&&document.visibilityState==='visible'&&navigator.wakeLock)navigator.wakeLock.request('screen').then(function(l){wakeLock=l}).catch(function(){});
+});
 function beep(){
   try{if(!actx)return;var o=actx.createOscillator(),g=actx.createGain();o.connect(g);g.connect(actx.destination);o.frequency.value=880;g.gain.value=0.3;o.start();setTimeout(function(){o.stop()},700)}catch(e){}
   try{if(navigator.vibrate)navigator.vibrate([300,150,300])}catch(e){}
 }
+function notify(a,label){
+  beep();
+  var t=label||'Accident alert',o={body:addrOf(a),tag:'ra'+a.id};
+  try{
+    if('Notification' in window&&Notification.permission==='granted'){
+      if(swReg&&swReg.showNotification)swReg.showNotification(t,o);else new Notification(t,o);
+    }
+  }catch(e){}
+}
+function needsAttention(){
+  if(user.role==='controller')return alerts.some(function(a){return a.status==='New'});
+  if(user.role==='driver')return alerts.some(openForDriver);
+  if(user.role==='hospital')return alerts.some(function(a){return forHosp(a)&&!a.bed});
+  return false;
+}
+setInterval(function(){if(alarmOn&&user.role&&needsAttention())beep()},7000);
+setInterval(function(){
+  if(!user.role)return;
+  var sig=alerts.filter(isEsc).map(function(a){return a.id}).join(',');
+  if(sig!==escSig){escSig=sig;newAlertCheck();render()}
+},5000);
 function newAlertCheck(){
   alerts.forEach(function(a){
     if(a.status==='Confirmed'&&!seen[a.id]){
-      seen[a.id]=1;
-      if(!firstLoad){beep();try{if('Notification' in window&&Notification.permission==='granted')new Notification('Accident alert',{body:a.where})}catch(e){}}
+      seen[a.id]=1;if(!firstLoad&&(user.role==='driver'||user.role==='controller'))notify(a);
+    }
+    if(isEsc(a)&&!seen['e'+a.id]){
+      seen['e'+a.id]=1;if(user.role==='driver'||user.role==='controller')notify(a,'Unconfirmed AI alert (escalated)');
+    }
+    if(forHosp(a)&&!seen['h'+a.id]){
+      seen['h'+a.id]=1;if(!firstLoad&&(user.role==='hospital'||user.role==='controller'))notify(a,'Patient on the way');
     }
   });
   firstLoad=false;
@@ -146,12 +311,135 @@ function newAlertCheck(){
 /* ---------- helpers ---------- */
 function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function toast(t){var d=$('toast');d.textContent=t;d.style.display='block';clearTimeout(d._t);d._t=setTimeout(function(){d.style.display='none'},3000)}
-function tab(n){for(var i=1;i<=4;i++){$('s'+i).style.display=i==n?'':'none';$('t'+i).className=i==n?'on':''}render()}
+function tab(n){
+  if((ROLES[user.role]||[]).indexOf(n)<0)return;
+  cur=n;
+  for(var i=1;i<=4;i++){$('s'+i).style.display=i==n?'':'none';$('t'+i).className=i==n?'on':''}
+  render();
+}
 function setSt(id,st,extra){var f={status:st};if(extra)for(var k in extra)f[k]=extra[k];upd(id,f)}
+function hasLoc(a){return typeof a.lat==='number'&&typeof a.lng==='number'}
+function addrOf(a){return a.address||a.where||'Unknown location'}
+function timeOf(a){return a.ts?new Date(a.ts).toLocaleString():(a.time||'')}
+function norm(s){return String(s||'').trim().toLowerCase()}
+function forHosp(a){
+  if(a.status!=='Picked up'&&a.status!=='Reached hospital')return false;
+  if(user.role==='controller')return true;
+  return norm(a.dest)===norm($('hosp').value);
+}
+function hav(a,b,c,d){var R=6371,r=Math.PI/180,x=(c-a)*r,y=(d-b)*r,h=Math.sin(x/2)*Math.sin(x/2)+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)*Math.sin(y/2);return 2*R*Math.asin(Math.sqrt(h))}
+function fillImgs(){
+  var els=document.querySelectorAll('img[data-iid]');
+  for(var i=0;i<els.length;i++){(function(el){
+    var id=el.getAttribute('data-iid');
+    if(imgCache[id]){el.src=imgCache[id]}
+    else if(!imgReq[id]){imgReq[id]=1;db.ref('images/'+id).once('value').then(function(s){imgCache[id]=s.val()||'';fillImgs()}).catch(function(){})}
+  })(els[i])}
+}
 
-/* ---------- AI DETECTION ---------- */
+/* ---------- MAPS (Leaflet + OpenStreetMap, free) ---------- */
+function getMap(id){
+  if(maps[id])return maps[id];
+  if(!window.L)return null;
+  var m=L.map(id).setView([11.0168,76.9558],12);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(m);
+  m.layers=L.layerGroup().addTo(m);maps[id]=m;return m;
+}
+function dot(m,lat,lng,color,txt){L.circleMarker([lat,lng],{radius:9,color:'#fff',weight:2,fillColor:color,fillOpacity:0.95}).bindPopup(txt).addTo(m.layers)}
+function fitOnce(m,pts,sig){
+  if(m.sig===sig)return;m.sig=sig;
+  if(pts.length===1)m.setView(pts[0],15);else if(pts.length>1)m.fitBounds(pts,{padding:[30,30]});
+}
+function colorOf(a){return a.status==='New'?'#d92d20':a.status==='Confirmed'?'#b54708':'#12805c'}
+function updControlMap(){
+  var m=getMap('map2');if(!m)return;m.invalidateSize();m.layers.clearLayers();var pts=[],sig='';
+  alerts.forEach(function(a){if(!hasLoc(a)||a.status==='False alarm')return;
+    dot(m,a.lat,a.lng,colorOf(a),esc(addrOf(a))+'<br>'+esc(a.status));pts.push([a.lat,a.lng]);sig+=a.id+a.status});
+  fitOnce(m,pts,sig);
+}
+function updHospMap(){
+  var m=getMap('map4');if(!m)return;m.invalidateSize();m.layers.clearLayers();var pts=[],sig='';
+  alerts.forEach(function(a){if(!hasLoc(a)||!forHosp(a))return;
+    dot(m,a.lat,a.lng,'#12805c','Pickup: '+esc(addrOf(a))+'<br>'+esc(a.amb)+': '+esc(a.status));pts.push([a.lat,a.lng]);sig+=a.id+a.status});
+  fitOnce(m,pts,sig);
+}
+function shareLoc(){
+  if(!navigator.geolocation){toast('GPS not available on this device');return}
+  if(watchId!==null){toast('Location is already on');return}
+  watchId=navigator.geolocation.watchPosition(function(p){myPos={lat:p.coords.latitude,lng:p.coords.longitude};if(cur===3)updDriverMap()},
+    function(){watchId=null;toast('Location blocked. Allow location permission.')},{enableHighAccuracy:true,maximumAge:5000});
+  toast('Getting your location...');
+}
+function focusCase(){
+  var me=$('amb').value;
+  var own=alerts.filter(function(a){return a.amb===me&&hasLoc(a)&&['Accepted','On the way','At scene'].indexOf(a.status)>=0})[0];
+  if(own)return own;
+  var conf=alerts.filter(function(a){return openForDriver(a)&&hasLoc(a)});
+  if(!conf.length)return null;
+  if(myPos)conf.sort(function(a,b){return hav(myPos.lat,myPos.lng,a.lat,a.lng)-hav(myPos.lat,myPos.lng,b.lat,b.lng)});
+  return conf[0];
+}
+function drawRoute(m,f){
+  if(rc.coords)L.polyline(rc.coords,{color:'#1f5fd1',weight:5,opacity:0.85}).addTo(m.layers);
+  else L.polyline([[myPos.lat,myPos.lng],[f.lat,f.lng]],{color:'#1f5fd1',weight:4,dashArray:'8 8'}).addTo(m.layers);
+  $('dinfo').innerHTML='<b>'+esc(addrOf(f))+'</b><br>About '+rc.km.toFixed(1)+' km, around '+Math.max(1,Math.round(rc.min))+' min'+(rc.coords?' by road':' (straight line estimate)');
+}
+function updDriverMap(){
+  var m=getMap('map3');if(!m)return;m.invalidateSize();m.layers.clearLayers();
+  var pts=[],me=$('amb').value,sig='';
+  alerts.forEach(function(a){
+    if(!hasLoc(a))return;
+    var mine=a.amb===me&&['Accepted','On the way','At scene'].indexOf(a.status)>=0;
+    if(openForDriver(a)||mine){dot(m,a.lat,a.lng,'#d92d20',esc(addrOf(a))+'<br>'+esc(a.status));pts.push([a.lat,a.lng]);sig+=a.id+a.status}
+  });
+  if(myPos){dot(m,myPos.lat,myPos.lng,'#1f5fd1','You are here');pts.push([myPos.lat,myPos.lng]);sig+='gps'}
+  var f=focusCase(),nav=$('navcard');
+  if(f){
+    nav.style.display='';
+    $('nav').href='https://www.google.com/maps/dir/?api=1&destination='+f.lat+','+f.lng+'&travelmode=driving';
+    if(myPos){
+      var key=f.id+'|'+Math.round(myPos.lat*200)+'|'+Math.round(myPos.lng*200);
+      if(rc.key!==key){
+        var km=hav(myPos.lat,myPos.lng,f.lat,f.lng);
+        rc={key:key,coords:null,km:km,min:km/40*60};
+        fetch('https://router.project-osrm.org/route/v1/driving/'+myPos.lng+','+myPos.lat+';'+f.lng+','+f.lat+'?overview=full&geometries=geojson')
+          .then(function(r){return r.json()}).then(function(j){
+            var r0=j.routes&&j.routes[0];if(!r0||rc.key!==key)return;
+            rc.coords=r0.geometry.coordinates.map(function(c){return[c[1],c[0]]});rc.km=r0.distance/1000;rc.min=r0.duration/60;
+            if(cur===3)updDriverMap();
+          }).catch(function(){});
+      }
+      drawRoute(m,f);
+    }else $('dinfo').innerHTML='<b>'+esc(addrOf(f))+'</b><br>Tap "Use my location for the route" to see distance and time.';
+  }else nav.style.display='none';
+  fitOnce(m,pts,sig);
+}
+function updMaps(){
+  try{ if(cur===2)updControlMap(); if(cur===3)updDriverMap(); if(cur===4)updHospMap(); }catch(e){console.error(e)}
+}
+
+/* ---------- AI DETECTION (controller only) ---------- */
 var model=null,tracks=[],nextId=1,pairOv={},lyingCount=0;
 var VEH={car:1,truck:1,bus:1,motorcycle:1,bicycle:1};
+function camPos(){var p=$('gps').value.split(','),la=parseFloat(p[0]),ln=parseFloat(p[1]);return(isNaN(la)||isNaN(ln))?null:{lat:la,lng:ln}}
+function useMyGps(){
+  if(!navigator.geolocation){toast('GPS not available');return}
+  navigator.geolocation.getCurrentPosition(function(p){$('gps').value=p.coords.latitude.toFixed(5)+', '+p.coords.longitude.toFixed(5);toast('Camera location set');lookupAddr()},function(){toast('Location blocked. Allow location permission.')},{enableHighAccuracy:true,timeout:10000});
+}
+function lookupAddr(cb){
+  var p=camPos(),done=false;
+  var fin=function(){if(!done){done=true;if(cb)cb()}};
+  if(!p){toast('Enter a valid GPS first');fin();return}
+  setTimeout(fin,4000);
+  fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=en&lat='+p.lat+'&lon='+p.lng)
+    .then(function(r){return r.json()}).then(function(j){
+      var a=j.address||{};
+      var parts=[a.road,a.suburb||a.neighbourhood||a.village,a.city||a.town||a.county,a.state,a.postcode].filter(Boolean);
+      var t=parts.length?parts.join(', '):(j.display_name||'');
+      if(t){$('addr').value=t;if(!cb)toast('Address found')}
+      fin();
+    }).catch(function(){if(!cb)toast('Could not find the address. Type it manually.');fin()});
+}
 function useCam(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('Camera not available. Upload a video.');return}
   navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}).then(function(st){var v=$('vid');v.srcObject=st;v.play();startAI()}).catch(function(){toast('Camera blocked. Allow permission or upload a video.')});
@@ -197,10 +485,11 @@ function analyse(preds,v){
   var now=Date.now(),vw=v.videoWidth,flag={},why=null;
   var vehicles=preds.filter(function(p){return VEH[p.class]&&p.score>0.5});
   var people=preds.filter(function(p){return p.class==='person'&&p.score>0.5});
+  var light=preds.some(function(p){return p.class==='traffic light'&&p.score>0.4});
+  lastPeople=people.map(function(p){return p.bbox});lastVeh=vehicles.map(function(p){return p.bbox});
   updateTracks(vehicles,now,vw);
-  $('sc').textContent=vehicles.length+' vehicles, '+people.length+' people';
+  $('sc').textContent=vehicles.length+' vehicles, '+people.length+' people'+(light?', traffic light':'');
 
-  /* Rule 1: collision (two vehicles overlap and both stop after moving) */
   var seenPairs={};
   for(var i=0;i<tracks.length;i++)for(var j=i+1;j<tracks.length;j++){
     var a=tracks[i],b=tracks[j];if(a.miss||b.miss)continue;
@@ -212,22 +501,20 @@ function analyse(preds,v){
   }
   Object.keys(pairOv).forEach(function(k){if(!seenPairs[k])delete pairOv[k]});
 
-  /* Rule 2: vehicle stopped suddenly on the road (ignored in traffic jams) */
-  var limit=(+$('sens').value)*1000;
+  var limit=(+$('sens').value)*1000*(light?3:1);
   var still=tracks.filter(function(t){return !t.miss&&t.sp<0.02}).length,active=tracks.filter(function(t){return !t.miss}).length;
   var jam=active>=3&&still/active>0.6;
   if(!jam)tracks.forEach(function(t){
     if(!t.miss&&t.moved&&now-t.lastMove>limit){flag[t.id]=1;if(!why)why='Vehicle STOPPED suddenly on the road for '+Math.round((now-t.lastMove)/1000)+' seconds (confidence ~60%)'}
   });
 
-  /* Rule 3: person lying on the road (box wider than tall) */
   var lying=people.filter(function(p){return p.bbox[2]>1.3*p.bbox[3]&&p.bbox[2]>vw*0.05});
   if(lying.length){lyingCount++;if(lyingCount>=4){why='Person LYING on the road (confidence ~75%)'}}else lyingCount=0;
 
-  draw(v,vehicles,people,flag,lying);
-  if(why&&now-last>15000)fire(why);
+  draw(v,people,flag,lying);
+  if(why&&now-last>30000)fire(why);
 }
-function draw(v,vehicles,people,flag,lying){
+function draw(v,people,flag,lying){
   var c=$('ov');c.width=v.videoWidth;c.height=v.videoHeight;var x=c.getContext('2d');
   x.clearRect(0,0,c.width,c.height);x.lineWidth=Math.max(2,c.width/300);x.font=Math.max(12,c.width/45)+'px sans-serif';
   tracks.forEach(function(t){
@@ -240,43 +527,89 @@ function draw(v,vehicles,people,flag,lying){
     x.fillStyle=x.strokeStyle;x.fillText(bad?'person lying !':'person',b[0]+3,b[1]>14?b[1]-4:b[1]+14);
   });
 }
-function snapshot(){try{var v=$('vid');if(!v.videoWidth)return null;var c=document.createElement('canvas');c.width=240;c.height=Math.round(240*v.videoHeight/v.videoWidth);var g=c.getContext('2d');g.drawImage(v,0,0,c.width,c.height);g.drawImage($('ov'),0,0,c.width,c.height);return c.toDataURL('image/jpeg',0.6)}catch(e){return null}}
-function fire(why){last=Date.now();
-  put({id:Date.now(),time:new Date().toLocaleString(),where:$('where').value||'Unknown',source:why,img:snapshot()||'',status:'New',amb:'',bed:false,hospital:''});
-  $('state').textContent='Possible accident! Alert sent';
-  setTimeout(function(){if(running)$('state').textContent='AI is watching the road...'},4000);
-  toast('Alert sent to control room')}
+/* privacy: pixelate faces (top of each person) and plate area (bottom of each vehicle) */
+function pix(g,v,k,b){
+  var x=Math.max(0,b[0]),y=Math.max(0,b[1]),w=b[2],h=b[3];if(w<4||h<4)return;
+  var t=document.createElement('canvas');t.width=Math.max(2,Math.round(w*k/8));t.height=Math.max(2,Math.round(h*k/8));
+  t.getContext('2d').drawImage(v,x,y,w,h,0,0,t.width,t.height);
+  g.imageSmoothingEnabled=false;g.drawImage(t,0,0,t.width,t.height,x*k,y*k,w*k,h*k);g.imageSmoothingEnabled=true;
+}
+function snapshot(){try{
+  var v=$('vid');if(!v.videoWidth)return null;
+  var c=document.createElement('canvas');c.width=240;c.height=Math.round(240*v.videoHeight/v.videoWidth);
+  var g=c.getContext('2d'),k=c.width/v.videoWidth;
+  g.drawImage(v,0,0,c.width,c.height);
+  lastPeople.forEach(function(b){pix(g,v,k,[b[0],b[1],b[2],b[3]*0.35])});
+  lastVeh.forEach(function(b){pix(g,v,k,[b[0],b[1]+b[3]*0.65,b[2],b[3]*0.35])});
+  g.drawImage($('ov'),0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',0.6)}catch(e){return null}}
+
+/* one accident = one alert: find an open alert for the same place */
+function findOpen(p){
+  var now=nowS(),w=$('where').value||'Unknown';
+  return alerts.filter(function(a){
+    var age=now-(a.ts||a.id),closed=a.status==='Reached hospital',fa=a.status==='False alarm';
+    var win=fa?180000:(closed?0:1800000);if(age>win)return false;
+    if(hasLoc(a)&&p)return hav(a.lat,a.lng,p.lat,p.lng)<0.2;
+    return a.where===w;
+  })[0];
+}
+function fire(why,force){
+  last=Date.now();var p=camPos();
+  if(!force){
+    var dup=findOpen(p);
+    if(dup){upd(dup.id,{hits:(dup.hits||1)+1});$('state').textContent='Same accident already reported';return}
+  }
+  var img=snapshot()||'';
+  var send=function(){
+    var a={id:Date.now(),ts:firebase.database.ServerValue.TIMESTAMP,where:$('where').value||'Unknown',address:$('addr').value.trim(),source:why,hasImg:!!img,status:'New',amb:'',bed:false,hospital:'',dest:'',hits:1};
+    if(p){a.lat=p.lat;a.lng=p.lng}
+    put(a,img);
+    $('state').textContent='Possible accident! Alert sent';
+    setTimeout(function(){if(running)$('state').textContent='AI is watching the road...'},4000);
+    toast('Alert sent to control room');
+  };
+  if(p&&!$('addr').value.trim())lookupAddr(send);else send();
+}
 
 /* ---------- screens ---------- */
-function head(a,cls){return '<div class="row"><b>Possible accident</b><span class="tag '+cls+'">'+esc(a.status)+'</span></div><p class="muted" style="margin:6px 0">'+esc(a.where)+'<br>'+esc(a.time)+'<br>'+esc(a.source||'')+'</p>'+(a.img?'<img class="snap" src="'+a.img+'" alt="Camera snapshot">':'')}
+function head(a,cls){
+  return '<div class="row"><b>Possible accident</b><span class="tag '+cls+'">'+esc(a.status)+'</span></div>'
+  +'<div class="addr">📍 <b>'+esc(addrOf(a))+'</b></div>'
+  +'<p class="muted" style="margin:6px 0">'+esc(a.where)+'<br>'+esc(timeOf(a))+'<br>'+esc(a.source||'')
+  +(a.hits>1?'<br>Seen '+a.hits+' times by the camera':'')
+  +(isEsc(a)?'<br><b class="c-red">No response from control room for 1 minute. Sent to ambulances directly.</b>':'')
+  +(hasLoc(a)?'<br><a href="https://www.google.com/maps?q='+a.lat+','+a.lng+'" target="_blank" rel="noopener">Open location in Maps</a>':'')+'</p>'
+  +(a.img?'<img class="snap" src="'+a.img+'" alt="Camera snapshot">':(a.hasImg?'<img class="snap" data-iid="'+a.id+'" alt="Camera snapshot">':''));
+}
 function render(){
-  var n2=alerts.filter(function(a){return a.status==='New'}).length,n3=alerts.filter(function(a){return a.status==='Confirmed'}).length;
-  $('b2').textContent=n2?'('+n2+')':'';$('b3').textContent=n3?'('+n3+')':'';
+  var n2=alerts.filter(function(a){return a.status==='New'}).length,n3=alerts.filter(openForDriver).length,n4=alerts.filter(function(a){return forHosp(a)&&!a.bed}).length;
+  $('b2').textContent=n2?'('+n2+')':'';$('b3').textContent=n3?'('+n3+')':'';$('b4').textContent=n4?'('+n4+')':'';
   var h,me=$('amb').value;
 
   h='';alerts.forEach(function(a){var c=a.status==='New'?'c-red':a.status==='False alarm'?'c-mut':'c-amb';
     h+='<div class="card">'+head(a,c);
-    if(a.status==='New')h+='<div class="two"><button class="btn red" onclick="setSt('+a.id+',\'Confirmed\')">Confirm, alert ambulances</button><button class="btn ghost" onclick="setSt('+a.id+',\'False alarm\')">False alarm</button></div>';
-    if(a.amb)h+='<p class="muted" style="margin:6px 0 0">Ambulance: '+esc(a.amb)+'</p>';
+    if(a.status==='New')h+='<div class="two"><button class="btn red" onclick="setSt('+a.id+',\'Confirmed\')">Confirm, send address to ambulances</button><button class="btn ghost" onclick="setSt('+a.id+',\'False alarm\')">False alarm</button></div>';
+    if(a.amb)h+='<p class="muted" style="margin:6px 0 0">Ambulance: '+esc(a.amb)+(a.dest?' → '+esc(a.dest):'')+'</p>';
     h+='</div>'});
   $('l2').innerHTML=h||'<div class="empty">No alerts yet.</div>';
 
   h='';alerts.forEach(function(a){
-    if(a.status==='Confirmed'){h+='<div class="card">'+head(a,'c-red')+'<button class="btn red" onclick="accept('+a.id+')">Accept this case</button></div>'}
+    if(openForDriver(a)){h+='<div class="card">'+head(a,isEsc(a)?'c-amb':'c-red')+'<button class="btn red" onclick="accept('+a.id+')">Accept this case</button></div>'}
     else if(a.amb===me&&a.status!=='False alarm'){
-      var nx={'Accepted':'On the way','On the way':'At scene','At scene':'Picked up'}[a.status];
-      h+='<div class="card">'+head(a,'c-grn')+(nx?'<button class="btn green" onclick="setSt('+a.id+',\''+nx+'\')">Mark: '+nx+'</button>':'<p class="muted">Case complete. Patient on the way to hospital.</p>')+'</div>'}});
+      var nx={'Accepted':'On the way','On the way':'At scene','At scene':'Picked up','Picked up':'Reached hospital'}[a.status];
+      h+='<div class="card">'+head(a,'c-grn')+(a.dest?'<p class="muted" style="margin:0">Destination hospital: <b>'+esc(a.dest)+'</b></p>':'')
+      +(nx?'<button class="btn green" onclick="advance('+a.id+',\''+nx+'\')">Mark: '+nx+'</button>':'<p class="muted">Case complete. Patient handed over to the hospital.</p>')+'</div>'}});
   $('l3').innerHTML=h||'<div class="empty">No cases for you right now.</div>';
 
   h='';alerts.forEach(function(a){
-    if(a.amb&&a.status!=='Confirmed'&&a.status!=='False alarm'){
-      h+='<div class="card">'+head(a,'c-grn')+'<p style="margin:6px 0 0"><b>'+esc(a.amb)+'</b> is coming. Status: '+esc(a.status)+'</p>'
-      +(a.bed?'<span class="tag c-grn" style="display:inline-block;margin-top:8px">Bed ready'+(a.hospital?' at '+esc(a.hospital):'')+'</span>':'<button class="btn green" onclick="setSt('+a.id+',\''+esc(a.status)+'\',{bed:true,hospital:$(\'hosp\').value})">Mark bed ready</button>')+'</div>'}});
-  $('l4').innerHTML=h||'<div class="empty">No incoming patients.</div>';
+    if(forHosp(a)){
+      h+='<div class="card">'+head(a,'c-grn')+'<p style="margin:6px 0 0"><b>'+esc(a.amb)+'</b> picked up the patient from the address above. Status: '+esc(a.status)+'</p>'
+      +(a.bed?'<span class="tag c-grn" style="display:inline-block;margin-top:8px">Bed ready'+(a.hospital?' at '+esc(a.hospital):'')+'</span>':'<button class="btn green" onclick="upd('+a.id+',{bed:true,hospital:$(\'hosp\').value})">Mark bed ready</button>')+'</div>'}});
+  $('l4').innerHTML=h||'<div class="empty">No incoming patients yet. You will see a case here once an ambulance picks up a patient for your hospital.</div>';
+  updMaps();fillImgs();
 }
 function clearAll(){if(!armedC){armedC=true;toast('Tap again to delete all alerts');setTimeout(function(){armedC=false},3000);return}armedC=false;wipe()}
-
-startSync();
 </script>
 </body>
 </html>
